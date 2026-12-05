@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the output of list.sh (pihole allow/deny)
+# Tests for the output of list.sh (pihole allow/deny) and query.sh (pihole -q)
 
 load 'libs/bats-support/load'
 load 'libs/bats-assert/load'
@@ -90,4 +90,37 @@ list_fn() {
     assert_line --index 0 "  [ok] Added 2 domain(s):"
     assert_line --index 1 "    - <B>a.example.com</N>"
     assert_line --index 2 "    - <B>b.example.com</N>"
+}
+
+# query.sh (pihole -q) formats the answer of the API's search endpoint the same
+# way. It runs under sh, so the extracted function does too.
+query_fn() {
+    sed -n '/^GenerateOutput() {$/,/^}$/p' /opt/pihole/query.sh > "${BATS_TEST_TMPDIR}/query-function.sh"
+    run sh -c "
+        COL_BLUE='<B>'; COL_GREEN='<G>'; COL_RED='<R>'; COL_NC='</N>'
+        partial=false; domain=ads.example.com
+        . '${BATS_TEST_TMPDIR}/query-function.sh'
+        GenerateOutput \"\$(cat '${BATS_TEST_TMPDIR}/answer.json')\"
+    "
+}
+
+@test "pihole -q shows whether a matching domain list entry is exact or regex" {
+    jq --null-input --compact-output '{search: {
+        domains: [
+            {domain: "ads.example.com", type: "deny", kind: "exact"},
+            {domain: "(\\.|^)example\\.com$", type: "allow", kind: "regex"},
+            {domain: "^ads[0-9]{1,3}\\.example\\.com$", type: "deny", kind: "regex"}
+        ],
+        gravity: []
+    }}' > "${BATS_TEST_TMPDIR}/answer.json"
+
+    query_fn
+    assert_success
+    assert_line --index 0 "Found 3 domains exactly matching '<B>ads.example.com</N>'."
+    assert_line "  - <G>ads.example.com</N> (type: exact deny domain)"
+    assert_line "  - <G>(\\.|^)example\\.com\$</N> (type: regex allow domain)"
+    # a comma inside the regex must not split the entry
+    assert_line "  - <G>^ads[0-9]{1,3}\\.example\\.com\$</N> (type: regex deny domain)"
+    assert_line "Found 0 lists exactly matching '<B>ads.example.com</N>'."
+    assert_equal "${#lines[@]}" 5
 }

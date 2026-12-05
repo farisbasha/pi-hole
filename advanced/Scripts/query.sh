@@ -38,7 +38,7 @@ Options:
 
 GenerateOutput() {
     local counts data num_gravity num_lists search_type_str
-    local gravity_data_csv lists_data_csv line url type color
+    local gravity_data_csv line url type color
     data="${1}"
 
     # Get count of list and gravity matches
@@ -57,14 +57,11 @@ GenerateOutput() {
     # Results from allow/deny list
     printf "%s\n\n" "Found ${num_lists} domains ${search_type_str} matching '${COL_BLUE}${domain}${COL_NC}'."
     if [ "${num_lists}" -gt 0 ]; then
-        # Convert the data to a csv, each line is a "domain,type" string
-        # not using jq's @csv here as it quotes each value individually
-        lists_data_csv=$(printf %s "${data}" | jq --raw-output '.search.domains | map([.domain, .type] | join(",")) | join("\n")')
-
-        # Generate output for each csv line, separating line in a domain and type substring at the ','
-        echo "${lists_data_csv}" | while read -r line; do
-            printf "%s\n\n" "  - ${COL_GREEN}${line%,*}${COL_NC} (type: exact ${line#*,} domain)"
-        done
+        # Let jq format each entry, so a regex containing a comma (e.g. {1,3})
+        # is not split apart. FTL also returns the regex filters that match
+        # the domain, so print each entry's kind (exact or regex).
+        printf %s "${data}" | jq --raw-output --arg green "${COL_GREEN}" --arg nc "${COL_NC}" \
+            '.search.domains[] | "  - \($green)\(.domain)\($nc) (type: \(.kind // "exact") \(.type) domain)\n"'
     fi
 
     # Results from gravity
